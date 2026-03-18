@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Data Visualization</title>
+    <style>
+        body 
+        { 
+            font-family: Arial, sans-serif; 
+            max-width: 900px; 
+            margin: 20px auto; 
+            padding: 0 20px; 
+            background-color: #1b1b1b; 
+            color: white; 
+        }
+
+        h1
+        { 
+            text-align:center; 
+            color:white; 
+        }
+
+        #chatHistory 
+        { 
+            margin-top: 20px; 
+            padding: 10px; 
+            border: 1px solid #444; 
+            border-radius: 6px; 
+            min-height: 200px; 
+            max-height: 500px; 
+            overflow-y:auto; 
+            background:#121212;
+        }
+
+        .message
+        { 
+            margin:10px 0; 
+            padding:10px; 
+            border-radius:6px; 
+        }
+
+        .user-message
+        { 
+            background:#0b66d1; 
+            margin-left:20%; 
+            color:white; 
+        }
+
+        .ai-message
+        { 
+            background:#e6e6e6; 
+            color:#111; 
+            margin-right:20%; 
+        }
+
+        .error-message
+        { 
+            background:#ffe6e6; 
+            color:#b00020; 
+        }
+
+        #dropZone
+        { 
+            border:2px dashed #007bff; 
+            border-radius:10px; 
+            text-align:center; 
+            padding:20px; 
+            cursor:pointer; 
+            margin-top:10px; 
+            background:#252525;
+        }
+
+        #dropZone.dragover
+        { 
+            background:#007bff33; 
+            border-color:#00a2ff;
+        }
+
+        #messageInput
+        { 
+            width:100%; 
+            padding:8px; 
+            border-radius:6px; 
+            margin-top:10px; 
+        }
+
+        button
+        { 
+            padding:8px 14px; 
+            border-radius:6px; 
+            background:#0b66d1; 
+            color:white; 
+            border:none; 
+            cursor:pointer; 
+        }
+    </style>
+</head>
+<body>
+    <div id="chatHistory"></div>
+    <div id="dropZone">
+        Choose CSV file
+        <input type="file" id="fileInput" accept=".csv" style="display:none;">
+    </div>
+    <textarea id="messageInput" placeholder="Write what you would like to see (e.g. 'Show sales by month')" rows="3"></textarea>
+    <div style="margin-top:8px;">
+        <button id="sendButton">Wyślij</button>
+    </div>
+<script>
+const API = "http://localhost:5000";
+const fileInput = document.getElementById('fileInput');
+const dropZone = document.getElementById('dropZone');
+const messageInput = document.getElementById('messageInput');
+const sendButton = document.getElementById('sendButton');
+const chatHistory = document.getElementById('chatHistory');
+
+let selectedFile = null;
+
+dropZone.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', (e) => {
+    selectedFile = e.target.files[0];
+    dropZone.textContent = `Selected: ${selectedFile.name}`;
+});
+
+dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', (e) => { dropZone.classList.remove('dragover'); });
+dropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropZone.classList.remove('dragover');
+    const f = e.dataTransfer.files[0];
+    if (!f) return;
+    if (!f.name.toLowerCase().endsWith('.csv')) { alert('Select CSV file'); return; }
+    selectedFile = f;
+    dropZone.textContent = `Selected: ${f.name}`;
+});
+
+function addMessage(type, content, isHtml=false){
+    const div = document.createElement('div');
+    div.className = `message ${type}-message`;
+    if(isHtml) div.innerHTML = content; else div.textContent = content;
+    chatHistory.appendChild(div);
+    chatHistory.scrollTop = chatHistory.scrollHeight;
+}
+
+sendButton.addEventListener('click', sendMessage);
+
+async function sendMessage(){
+    const message = messageInput.value.trim();
+    const token = localStorage.getItem('token');
+
+    if (!message) { alert('Enter prompt'); return; }
+    if (!selectedFile) { alert('Add CSV file'); return; }
+    if (!token) { alert('Missing token'); return; }
+
+    addMessage('user', message);
+
+    const fd = new FormData();
+    fd.append('message', message);
+    fd.append('file', selectedFile);
+
+    try {
+        const resp = await fetch(`${API}/chat`, {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${token}` }, 
+            body: fd
+        });
+
+        const data = await resp.json();
+        if (!resp.ok) {
+            addMessage('error', `Error: ${data.error || resp.status}`, false);
+            console.error('Server error', data);
+            return;
+        }
+
+        if (data.ai_text) {
+            const preview = data.ai_text.length > 500 ? (data.ai_text.slice(0,500) + '...') : data.ai_text;
+            addMessage('ai', preview, false);
+        } else {
+            addMessage('ai', data.response || 'Received answer', false);
+        }
+
+        if (data.image_url) {
+            const img = document.createElement('img');
+            img.src = data.image_url;
+            img.style.maxWidth = '100%';
+            img.style.marginTop = '8px';
+            addMessage('ai', '', false);
+            const lastAi = chatHistory.querySelector('.ai-message:last-child');
+            if (lastAi) lastAi.appendChild(img);
+            else chatHistory.appendChild(img);
+        }
+
+        messageInput.value = '';
+        selectedFile = null;
+        dropZone.textContent = 'Select CSV file';
+    } catch (err) {
+        console.error(err);
+        addMessage('error', 'Server connection error: ' + err.message);
+    }
+}
+</script>
+</body>
+</html>
